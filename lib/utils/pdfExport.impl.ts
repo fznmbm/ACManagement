@@ -193,6 +193,184 @@ export function exportAttendanceToPDF(data: {
 }
 
 /**
+ * Export Attendance SUMMARY Report to PDF — the meeting-friendly shape.
+ * Stat boxes (incl. Excused + Sick) plus one row per student with their
+ * attendance rate. No per-record log. Use exportAttendanceToPDF for the
+ * full detailed ledger.
+ */
+export function exportAttendanceSummaryToPDF(data: {
+  statistics: {
+    total: number;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    sick: number;
+    presentRate: number;
+  };
+  students: Array<{
+    name: string;
+    number: string;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    sick: number;
+    total: number;
+  }>;
+  filters?: any;
+}) {
+  const doc = initializePDF("Attendance Summary");
+
+  let yPos = 50;
+
+  // Report Information
+  doc.setFontSize(10);
+  doc.setFont("helvetica", "normal");
+
+  if (data.filters) {
+    doc.text("Report Filters:", 20, yPos);
+    yPos += 6;
+
+    if (data.filters.class_name) {
+      doc.text(`Class: ${data.filters.class_name}`, 25, yPos);
+      yPos += 5;
+    }
+    if (data.filters.from_date && data.filters.to_date) {
+      doc.text(
+        `Date Range: ${formatDate(data.filters.from_date)} to ${formatDate(
+          data.filters.to_date
+        )}`,
+        25,
+        yPos
+      );
+      yPos += 5;
+    }
+    yPos += 5;
+  }
+
+  // Statistics Summary
+  doc.setFontSize(12);
+  doc.setFont("helvetica", "bold");
+  doc.text("Summary Statistics", 20, yPos);
+  yPos += 8;
+
+  const stats = [
+    {
+      label: "Present",
+      value: `${data.statistics.present} (${data.statistics.presentRate}%)`,
+      color: COLORS.success,
+    },
+    { label: "Absent", value: data.statistics.absent, color: COLORS.danger },
+    { label: "Late", value: data.statistics.late, color: COLORS.warning },
+    {
+      label: "Excused",
+      value: data.statistics.excused,
+      color: COLORS.primary,
+    },
+    { label: "Sick", value: data.statistics.sick, color: COLORS.purple },
+    {
+      label: "Total",
+      value: data.statistics.total,
+      color: COLORS.secondary,
+    },
+  ];
+
+  // Six boxes across the printable width (170mm between 20mm margins).
+  const boxWidth = 27;
+  const step = 28.3;
+  let xPos = 20;
+  stats.forEach((stat) => {
+    doc.setFillColor(...stat.color);
+    doc.rect(xPos, yPos, boxWidth, 20, "F");
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(13);
+    doc.setFont("helvetica", "bold");
+    doc.text(String(stat.value), xPos + boxWidth / 2, yPos + 10, {
+      align: "center",
+    });
+
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "normal");
+    doc.text(stat.label, xPos + boxWidth / 2, yPos + 16, { align: "center" });
+
+    xPos += step;
+  });
+
+  yPos += 30;
+
+  // Per-student summary table
+  doc.setTextColor(0, 0, 0);
+  doc.setFontSize(12);
+  doc.setFont("helvetica", "bold");
+  doc.text("Student Attendance Summary", 20, yPos);
+  yPos += 5;
+
+  const tableData = data.students.map((s) => {
+    const rate = s.total > 0 ? Math.round((s.present / s.total) * 100) : 0;
+    return [
+      s.name,
+      s.number || "-",
+      s.present,
+      s.absent,
+      s.late,
+      s.excused,
+      s.sick,
+      s.total,
+      `${rate}%`,
+    ];
+  });
+
+  autoTable(doc, {
+    startY: yPos,
+    head: [
+      [
+        "Student",
+        "Student #",
+        "Present",
+        "Absent",
+        "Late",
+        "Excused",
+        "Sick",
+        "Total",
+        "Rate",
+      ],
+    ],
+    body: tableData,
+    theme: "striped",
+    headStyles: {
+      fillColor: COLORS.primary,
+      textColor: [255, 255, 255],
+      fontStyle: "bold",
+    },
+    styles: {
+      fontSize: 9,
+      cellPadding: 3,
+    },
+    columnStyles: {
+      0: { cellWidth: 40 },
+      1: { cellWidth: 22 },
+      2: { cellWidth: 18, halign: "center" },
+      3: { cellWidth: 16, halign: "center" },
+      4: { cellWidth: 14, halign: "center" },
+      5: { cellWidth: 20, halign: "center" },
+      6: { cellWidth: 14, halign: "center" },
+      7: { cellWidth: 15, halign: "center" },
+      8: { cellWidth: 16, halign: "center" },
+    },
+    didDrawPage: (d) => {
+      const pageCount = doc.getNumberOfPages();
+      addFooter(doc, d.pageNumber, pageCount);
+    },
+  });
+
+  doc.save(
+    `attendance-summary-${new Date().toISOString().split("T")[0]}.pdf`
+  );
+}
+
+/**
  * Generic tabular report → PDF. Branded header, optional key/value summary,
  * one data table, footer on every page. Used by reports that don't need a
  * bespoke layout (Fee Collection, Prayer Compliance, …).

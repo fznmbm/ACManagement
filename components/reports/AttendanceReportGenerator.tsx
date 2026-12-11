@@ -5,7 +5,61 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Download, FileText, Table } from "lucide-react";
 import { formatDate } from "@/lib/utils/helpers";
-import { exportAttendanceToPDF } from "@/lib/utils/pdfExport";
+import {
+  exportAttendanceToPDF,
+  exportAttendanceSummaryToPDF,
+} from "@/lib/utils/pdfExport";
+
+interface StudentSummaryRow {
+  name: string;
+  number: string;
+  present: number;
+  absent: number;
+  late: number;
+  excused: number;
+  sick: number;
+  total: number;
+}
+
+// Roll the raw attendance records up into one row per student. Shared by the
+// on-screen summary table and the Summary PDF so they always agree.
+function buildStudentSummary(records: any[]): StudentSummaryRow[] {
+  const map: Record<string, StudentSummaryRow> = {};
+  records.forEach((r) => {
+    const id = r.student_id;
+    if (!map[id]) {
+      map[id] = {
+        name: `${r.students?.first_name ?? ""} ${
+          r.students?.last_name ?? ""
+        }`.trim(),
+        number: r.students?.student_number || "",
+        present: 0,
+        absent: 0,
+        late: 0,
+        excused: 0,
+        sick: 0,
+        total: 0,
+      };
+    }
+    if (
+      r.status === "present" ||
+      r.status === "absent" ||
+      r.status === "late" ||
+      r.status === "excused" ||
+      r.status === "sick"
+    ) {
+      const key = r.status as
+        | "present"
+        | "absent"
+        | "late"
+        | "excused"
+        | "sick";
+      map[id][key]++;
+    }
+    map[id].total++;
+  });
+  return Object.values(map).sort((a, b) => a.name.localeCompare(b.name));
+}
 
 // Sensible default window so the report opens ready to run (last 3 months).
 const TODAY_ISO = new Date().toISOString().split("T")[0];
@@ -100,6 +154,7 @@ export default function AttendanceReportGenerator({
       const absent = data?.filter((a) => a.status === "absent").length || 0;
       const late = data?.filter((a) => a.status === "late").length || 0;
       const excused = data?.filter((a) => a.status === "excused").length || 0;
+      const sick = data?.filter((a) => a.status === "sick").length || 0;
 
       setReportData({
         records: data,
@@ -109,6 +164,7 @@ export default function AttendanceReportGenerator({
           absent,
           late,
           excused,
+          sick,
           presentRate: total > 0 ? Math.round((present / total) * 100) : 0,
         },
       });
@@ -177,6 +233,24 @@ export default function AttendanceReportGenerator({
     exportAttendanceToPDF({
       records: reportData.records,
       statistics: reportData.statistics,
+      filters: appliedFilters,
+    });
+  };
+
+  const exportSummaryToPDF = () => {
+    if (!reportData) return;
+
+    const appliedFilters = {
+      class_name: filters.class_id
+        ? classes.find((c) => c.id === filters.class_id)?.name || null
+        : null,
+      from_date: filters.from_date || null,
+      to_date: filters.to_date || null,
+    };
+
+    exportAttendanceSummaryToPDF({
+      statistics: reportData.statistics,
+      students: buildStudentSummary(reportData.records),
       filters: appliedFilters,
     });
   };
@@ -307,7 +381,23 @@ export default function AttendanceReportGenerator({
           </div>
 
           {/* Export Buttons */}
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={exportSummaryToPDF}
+              className="btn-primary flex items-center space-x-2"
+              title="One page per-student summary with attendance rates — ideal for meetings"
+            >
+              <FileText className="h-4 w-4" />
+              <span>Summary PDF</span>
+            </button>
+            <button
+              onClick={exportToPDF}
+              className="btn-outline flex items-center space-x-2"
+              title="Full log of every attendance record in range"
+            >
+              <FileText className="h-4 w-4" />
+              <span>Detailed PDF</span>
+            </button>
             <button
               onClick={exportToCSV}
               className="btn-outline flex items-center space-x-2"
@@ -315,51 +405,17 @@ export default function AttendanceReportGenerator({
               <Table className="h-4 w-4" />
               <span>Export to Excel (CSV)</span>
             </button>
-            <button
-              onClick={exportToPDF}
-              className="btn-outline flex items-center space-x-2"
-            >
-              <FileText className="h-4 w-4" />
-              <span>Export to PDF</span>
-            </button>
           </div>
+          <p className="text-xs text-muted-foreground -mt-3">
+            <strong>Summary PDF</strong> — one row per student with attendance
+            rate (meeting-friendly). <strong>Detailed PDF</strong> — every
+            individual record.
+          </p>
 
           {/* Per-student summary — shown when no specific student selected */}
           {!filters.student_id &&
             (() => {
-              const studentMap: Record<
-                string,
-                {
-                  name: string;
-                  number: string;
-                  present: number;
-                  absent: number;
-                  late: number;
-                  excused: number;
-                  total: number;
-                }
-              > = {};
-              reportData.records.forEach((r: any) => {
-                const id = r.student_id;
-                if (!studentMap[id]) {
-                  studentMap[id] = {
-                    name: `${r.students?.first_name} ${r.students?.last_name}`,
-                    number: r.students?.student_number || "",
-                    present: 0,
-                    absent: 0,
-                    late: 0,
-                    excused: 0,
-                    total: 0,
-                  };
-                }
-                studentMap[id][
-                  r.status as "present" | "absent" | "late" | "excused"
-                ]++;
-                studentMap[id].total++;
-              });
-              const rows = Object.values(studentMap).sort((a, b) =>
-                a.name.localeCompare(b.name),
-              );
+              const rows = buildStudentSummary(reportData.records);
               return (
                 <div className="border border-border rounded-lg overflow-hidden">
                   <div className="px-4 py-3 bg-muted/50 border-b">
@@ -385,6 +441,9 @@ export default function AttendanceReportGenerator({
                           </th>
                           <th className="px-4 py-2 text-center font-medium text-blue-600">
                             Excused
+                          </th>
+                          <th className="px-4 py-2 text-center font-medium text-purple-600">
+                            Sick
                           </th>
                           <th className="px-4 py-2 text-center font-medium">
                             Rate
@@ -416,6 +475,9 @@ export default function AttendanceReportGenerator({
                               </td>
                               <td className="px-4 py-2 text-center">
                                 {row.excused}
+                              </td>
+                              <td className="px-4 py-2 text-center">
+                                {row.sick}
                               </td>
                               <td className="px-4 py-2 text-center">
                                 <span
