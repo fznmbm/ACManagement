@@ -13,26 +13,36 @@ const COLORS = {
   light: [243, 244, 246] as [number, number, number],
   purple: [147, 51, 234] as [number, number, number],
   yellow: [234, 179, 8] as [number, number, number],
+  info: [59, 130, 246] as [number, number, number],
+  // Brand chrome (the madrasa's emerald) + a dark ink for body text, so printed
+  // tables read crisply rather than in pale grey.
+  brand: [17, 106, 76] as [number, number, number],
+  ink: [31, 41, 55] as [number, number, number],
+  muted: [163, 163, 163] as [number, number, number],
 };
 
+// Centre name shown on every report header. Hardcoded for now (was the generic
+// "Attendance & Curriculum System"); wire to Centre Settings later if desired.
+const ORG_NAME = "Al Hikmah Institute Crawley";
+
 /**
- * Initialize PDF with header
+ * Initialize PDF with a branded emerald header: centre name + report title.
  */
 function initializePDF(title: string): jsPDF {
   const doc = new jsPDF();
 
-  // Header with logo/title
-  doc.setFillColor(...COLORS.primary);
-  doc.rect(0, 0, 210, 40, "F");
+  // Header band in the brand emerald
+  doc.setFillColor(...COLORS.brand);
+  doc.rect(0, 0, 210, 38, "F");
 
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(24);
+  doc.setFontSize(22);
   doc.setFont("helvetica", "bold");
-  doc.text("Attendance & Curriculum System", 105, 20, { align: "center" });
+  doc.text(ORG_NAME, 105, 18, { align: "center" });
 
-  doc.setFontSize(16);
+  doc.setFontSize(14);
   doc.setFont("helvetica", "normal");
-  doc.text(title, 105, 30, { align: "center" });
+  doc.text(title, 105, 29, { align: "center" });
 
   // Reset text color
   doc.setTextColor(0, 0, 0);
@@ -266,7 +276,7 @@ export function exportAttendanceSummaryToPDF(data: {
     {
       label: "Excused",
       value: data.statistics.excused,
-      color: COLORS.primary,
+      color: COLORS.info,
     },
     { label: "Sick", value: data.statistics.sick, color: COLORS.purple },
     {
@@ -324,6 +334,7 @@ export function exportAttendanceSummaryToPDF(data: {
 
   autoTable(doc, {
     startY: yPos,
+    margin: { left: 16, right: 12 },
     head: [
       [
         "Student",
@@ -340,24 +351,48 @@ export function exportAttendanceSummaryToPDF(data: {
     body: tableData,
     theme: "striped",
     headStyles: {
-      fillColor: COLORS.primary,
+      fillColor: COLORS.brand,
       textColor: [255, 255, 255],
       fontStyle: "bold",
+      fontSize: 8,
+      halign: "center",
+      valign: "middle",
     },
     styles: {
       fontSize: 9,
-      cellPadding: 3,
+      cellPadding: 2.5,
+      textColor: COLORS.ink,
+      overflow: "linebreak",
     },
     columnStyles: {
-      0: { cellWidth: 40 },
-      1: { cellWidth: 22 },
-      2: { cellWidth: 18, halign: "center" },
+      0: { cellWidth: 48, halign: "left" },
+      1: { cellWidth: 21, halign: "left" },
+      2: { cellWidth: 16, halign: "center" },
       3: { cellWidth: 16, halign: "center" },
-      4: { cellWidth: 14, halign: "center" },
-      5: { cellWidth: 20, halign: "center" },
-      6: { cellWidth: 14, halign: "center" },
-      7: { cellWidth: 15, halign: "center" },
-      8: { cellWidth: 16, halign: "center" },
+      4: { cellWidth: 13, halign: "center" },
+      5: { cellWidth: 18, halign: "center" },
+      6: { cellWidth: 13, halign: "center" },
+      7: { cellWidth: 14, halign: "center", fontStyle: "bold" },
+      8: { cellWidth: 16, halign: "center", fontStyle: "bold" },
+    },
+    // Quieten the zero-noise (absence columns) and colour-code the rate so the
+    // low attenders are instantly visible on a printed sheet.
+    didParseCell: (d) => {
+      if (d.section !== "body") return;
+      const col = d.column.index;
+      // Absent / Late / Excused / Sick: show a muted dash instead of "0"
+      if ((col === 3 || col === 4 || col === 5 || col === 6) && d.cell.raw === 0) {
+        d.cell.text = ["–"];
+        d.cell.styles.textColor = COLORS.muted;
+      }
+      // Rate column: green ≥90, amber 75–89, red < 75
+      if (col === 8) {
+        const pct = parseInt(String(d.cell.raw).replace("%", ""), 10);
+        if (!Number.isNaN(pct)) {
+          d.cell.styles.textColor =
+            pct >= 90 ? COLORS.brand : pct >= 75 ? COLORS.warning : COLORS.danger;
+        }
+      }
     },
     didDrawPage: (d) => {
       const pageCount = doc.getNumberOfPages();
