@@ -75,8 +75,13 @@ export default async function ClassDetailPage({
   const totalRecords = attendanceRecords?.length || 0;
   const presentCount =
     attendanceRecords?.filter((a) => a.status === "present").length || 0;
+  const lateCount =
+    attendanceRecords?.filter((a) => a.status === "late").length || 0;
+  // A late pupil still attended → Present + Late count as attended.
   const attendanceRate =
-    totalRecords > 0 ? Math.round((presentCount / totalRecords) * 100) : 0;
+    totalRecords > 0
+      ? Math.round(((presentCount + lateCount) / totalRecords) * 100)
+      : 0;
 
   const canEdit = ["super_admin", "admin"].includes(profile?.role || "");
 

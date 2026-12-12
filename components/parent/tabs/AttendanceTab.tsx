@@ -75,7 +75,8 @@ export default function AttendanceTab({ studentId }: AttendanceTabProps) {
   const absent = attendance.filter((a) => a.status === "absent").length;
   const late = attendance.filter((a) => a.status === "late").length;
   const excused = attendance.filter((a) => a.status === "excused").length;
-  const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+  // A late pupil still attended → Present + Late count as attended.
+  const rate = total > 0 ? Math.round(((present + late) / total) * 100) : 0;
 
   const getStatusStyle = (status: string) => {
     switch (status) {

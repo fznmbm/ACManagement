@@ -37,16 +37,17 @@ export default async function ClassPerformance() {
         .eq("class_id", classItem.id)
         .gte("date", thirtyDaysAgo.toISOString().split("T")[0]);
 
-      const { count: presentCount } = await supabase
+      // Present + Late both count as attended (a late pupil still attended).
+      const { count: attendedCount } = await supabase
         .from("attendance")
         .select("*", { count: "exact", head: true })
         .eq("class_id", classItem.id)
-        .eq("status", "present")
+        .in("status", ["present", "late"])
         .gte("date", thirtyDaysAgo.toISOString().split("T")[0]);
 
       const attendanceRate =
         totalAttendance && totalAttendance > 0
-          ? Math.round((presentCount! / totalAttendance) * 100)
+          ? Math.round((attendedCount! / totalAttendance) * 100)
           : 0;
 
       // Average grade (all subjects)

@@ -76,6 +76,7 @@ export default async function DashboardPage() {
   // Financial / events / attendance totals + the active app year — one batch.
   const [
     { count: totalTodayRecords },
+    { count: attendedToday },
     { data: outstandingInvoices },
     { data: activeFines },
     { count: prayerLastWeek },
@@ -85,6 +86,12 @@ export default async function DashboardPage() {
       .from("attendance")
       .select("*", { count: "exact", head: true })
       .eq("date", todayDate),
+    // Attended = Present + Late (a late pupil still attended) — for the rate.
+    supabase
+      .from("attendance")
+      .select("*", { count: "exact", head: true })
+      .eq("date", todayDate)
+      .in("status", ["present", "late"]),
     supabase
       .from("fee_invoices")
       .select("amount_due, amount_paid")
@@ -116,7 +123,7 @@ export default async function DashboardPage() {
   const { count: pendingApplications } = await pendingAppQuery;
 
   const attendancePercentage = totalTodayRecords
-    ? Math.round(((todayAttendance || 0) / totalTodayRecords) * 100)
+    ? Math.round(((attendedToday || 0) / totalTodayRecords) * 100)
     : 0;
   const outstandingFees =
     outstandingInvoices?.reduce(

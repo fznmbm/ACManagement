@@ -68,9 +68,10 @@ export default async function StudentDetailPage({
     attendanceRecords?.filter((a) => a.status === "absent").length || 0;
   const lateCount =
     attendanceRecords?.filter((a) => a.status === "late").length || 0;
+  // A late pupil still attended → Present + Late count as attended.
   const attendanceRate =
     totalAttendance > 0
-      ? Math.round((presentCount / totalAttendance) * 100)
+      ? Math.round(((presentCount + lateCount) / totalAttendance) * 100)
       : 0;
 
   // Get recent attendance (last 10)

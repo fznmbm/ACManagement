@@ -52,9 +52,21 @@ export default function YearEndSummaryReport() {
         .lte("date", yearEnd)
         .eq("status", "present");
 
+      const { count: lateCount } = await supabase
+        .from("attendance")
+        .select("*", { count: "exact", head: true })
+        .gte("date", yearStart)
+        .lte("date", yearEnd)
+        .eq("status", "late");
+
+      // A late pupil still attended → Present + Late count as attended.
       const attendanceRate =
         totalAttendanceRecords && totalAttendanceRecords > 0
-          ? Math.round((presentCount! / totalAttendanceRecords) * 100)
+          ? Math.round(
+              (((presentCount || 0) + (lateCount || 0)) /
+                totalAttendanceRecords) *
+                100,
+            )
           : 0;
 
       // Financial metrics

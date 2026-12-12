@@ -125,7 +125,7 @@ export function exportAttendanceToPDF(data: {
     },
     {
       label: "Present",
-      value: `${data.statistics.present} (${data.statistics.presentRate}%)`,
+      value: data.statistics.present,
       color: COLORS.success,
     },
     { label: "Absent", value: data.statistics.absent, color: COLORS.danger },
@@ -149,7 +149,19 @@ export function exportAttendanceToPDF(data: {
     xPos += 45;
   });
 
-  yPos += 30;
+  // Attendance definition — late pupils count as attended.
+  if (data.statistics.rate != null) {
+    doc.setTextColor(...COLORS.ink);
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "normal");
+    let caption = `Attendance rate: ${data.statistics.rate}%  (Present + Late ÷ Total)`;
+    if (data.statistics.punctuality != null) {
+      caption += `      On time: ${data.statistics.punctuality}%`;
+    }
+    doc.text(caption, 20, yPos + 27);
+  }
+
+  yPos += 34;
 
   // Attendance Records Table
   doc.setTextColor(0, 0, 0);
@@ -216,7 +228,9 @@ export function exportAttendanceSummaryToPDF(data: {
     late: number;
     excused: number;
     sick: number;
-    presentRate: number;
+    attended?: number;
+    rate: number;
+    punctuality?: number;
   };
   students: Array<{
     name: string;
@@ -267,23 +281,23 @@ export function exportAttendanceSummaryToPDF(data: {
 
   const stats = [
     {
+      label: "Attendance",
+      value: `${data.statistics.rate}%`,
+      color: COLORS.brand,
+    },
+    {
       label: "Present",
-      value: `${data.statistics.present} (${data.statistics.presentRate}%)`,
+      value: data.statistics.present,
       color: COLORS.success,
     },
-    { label: "Absent", value: data.statistics.absent, color: COLORS.danger },
     { label: "Late", value: data.statistics.late, color: COLORS.warning },
+    { label: "Absent", value: data.statistics.absent, color: COLORS.danger },
     {
       label: "Excused",
       value: data.statistics.excused,
       color: COLORS.info,
     },
     { label: "Sick", value: data.statistics.sick, color: COLORS.purple },
-    {
-      label: "Total",
-      value: data.statistics.total,
-      color: COLORS.secondary,
-    },
   ];
 
   // Six boxes across the printable width (170mm between 20mm margins).
@@ -308,7 +322,17 @@ export function exportAttendanceSummaryToPDF(data: {
     xPos += step;
   });
 
-  yPos += 30;
+  // Context caption under the boxes
+  doc.setTextColor(...COLORS.ink);
+  doc.setFontSize(9);
+  doc.setFont("helvetica", "normal");
+  let caption = `Total records: ${data.statistics.total}`;
+  if (data.statistics.punctuality != null) {
+    caption += `      On time: ${data.statistics.punctuality}%`;
+  }
+  doc.text(caption, 20, yPos + 27);
+
+  yPos += 34;
 
   // Per-student summary table
   doc.setTextColor(0, 0, 0);
@@ -318,7 +342,11 @@ export function exportAttendanceSummaryToPDF(data: {
   yPos += 5;
 
   const tableData = data.students.map((s) => {
-    const rate = s.total > 0 ? Math.round((s.present / s.total) * 100) : 0;
+    const attended = s.present + s.late;
+    // Late pupils attended, so the rate is (Present + Late) ÷ Total.
+    const rate = s.total > 0 ? Math.round((attended / s.total) * 100) : 0;
+    // Of the days attended, the share on time.
+    const onTime = attended > 0 ? Math.round((s.present / attended) * 100) : 0;
     return [
       s.name,
       s.number || "-",
@@ -329,6 +357,7 @@ export function exportAttendanceSummaryToPDF(data: {
       s.sick,
       s.total,
       `${rate}%`,
+      `${onTime}%`,
     ];
   });
 
@@ -346,8 +375,161 @@ export function exportAttendanceSummaryToPDF(data: {
         "Sick",
         "Total",
         "Rate",
+        "On time",
       ],
     ],
+    body: tableData,
+    theme: "striped",
+    headStyles: {
+      fillColor: COLORS.brand,
+      textColor: [255, 255, 255],
+      fontStyle: "bold",
+      fontSize: 7.5,
+      halign: "center",
+      valign: "middle",
+    },
+    styles: {
+      fontSize: 8,
+      cellPadding: 2.2,
+      textColor: COLORS.ink,
+      overflow: "linebreak",
+    },
+    columnStyles: {
+      0: { cellWidth: 44, halign: "left" },
+      1: { cellWidth: 18, halign: "left" },
+      2: { cellWidth: 14, halign: "center" },
+      3: { cellWidth: 14, halign: "center" },
+      4: { cellWidth: 12, halign: "center" },
+      5: { cellWidth: 16, halign: "center" },
+      6: { cellWidth: 12, halign: "center" },
+      7: { cellWidth: 13, halign: "center", fontStyle: "bold" },
+      8: { cellWidth: 15, halign: "center", fontStyle: "bold" },
+      9: { cellWidth: 15, halign: "center", fontStyle: "bold" },
+    },
+    // Quieten the zero-noise (absence columns) and colour-code the rates so the
+    // low attenders / poor timekeepers are instantly visible on a printed sheet.
+    didParseCell: (d) => {
+      if (d.section !== "body") return;
+      const col = d.column.index;
+      // Absent / Late / Excused / Sick: show a muted dash instead of "0"
+      if ((col === 3 || col === 4 || col === 5 || col === 6) && d.cell.raw === 0) {
+        d.cell.text = ["–"];
+        d.cell.styles.textColor = COLORS.muted;
+      }
+      // Attendance Rate column: green ≥90, amber 75–89, red < 75
+      if (col === 8) {
+        const pct = parseInt(String(d.cell.raw).replace("%", ""), 10);
+        if (!Number.isNaN(pct)) {
+          d.cell.styles.textColor =
+            pct >= 90 ? COLORS.brand : pct >= 75 ? COLORS.warning : COLORS.danger;
+        }
+      }
+      // On-time column: amber when below 100% (i.e. some lateness), else muted
+      if (col === 9) {
+        const pct = parseInt(String(d.cell.raw).replace("%", ""), 10);
+        d.cell.styles.textColor = pct >= 100 ? COLORS.muted : COLORS.warning;
+      }
+    },
+    didDrawPage: (d) => {
+      const pageCount = doc.getNumberOfPages();
+      addFooter(doc, d.pageNumber, pageCount);
+    },
+  });
+
+  // Definition footnote
+  const afterY = (doc as any).lastAutoTable?.finalY ?? yPos;
+  doc.setTextColor(...COLORS.muted);
+  doc.setFontSize(7.5);
+  doc.setFont("helvetica", "italic");
+  doc.text(
+    "Rate = Attendance (Present + Late ÷ Total) — a late pupil still attended.  On time = Present ÷ attended.",
+    16,
+    afterY + 6
+  );
+
+  doc.save(
+    `attendance-summary-${new Date().toISOString().split("T")[0]}.pdf`
+  );
+}
+
+/**
+ * Export a dedicated LATENESS report — pupils who were late at least once,
+ * ranked most-late first, with their on-time % and the dates they were late.
+ */
+export function exportLatenessToPDF(data: {
+  students: Array<{
+    name: string;
+    number: string;
+    late: number;
+    present: number;
+    attended: number;
+    dates: string[];
+  }>;
+  totalLate: number;
+  filters?: any;
+}) {
+  const doc = initializePDF("Lateness Report");
+
+  let yPos = 50;
+
+  doc.setFontSize(10);
+  doc.setFont("helvetica", "normal");
+
+  if (data.filters) {
+    doc.text("Report Filters:", 20, yPos);
+    yPos += 6;
+    if (data.filters.class_name) {
+      doc.text(`Class: ${data.filters.class_name}`, 25, yPos);
+      yPos += 5;
+    }
+    if (data.filters.from_date && data.filters.to_date) {
+      doc.text(
+        `Date Range: ${formatDate(data.filters.from_date)} to ${formatDate(
+          data.filters.to_date
+        )}`,
+        25,
+        yPos
+      );
+      yPos += 5;
+    }
+    yPos += 5;
+  }
+
+  // Headline
+  doc.setTextColor(...COLORS.ink);
+  doc.setFontSize(11);
+  doc.setFont("helvetica", "bold");
+  doc.text(
+    `${data.students.length} pupil${
+      data.students.length === 1 ? "" : "s"
+    } late  ·  ${data.totalLate} late mark${
+      data.totalLate === 1 ? "" : "s"
+    } in total`,
+    20,
+    yPos
+  );
+  yPos += 8;
+
+  if (data.students.length === 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(...COLORS.muted);
+    doc.text("No late marks in the selected range.", 20, yPos + 4);
+    doc.save(`lateness-report-${new Date().toISOString().split("T")[0]}.pdf`);
+    return;
+  }
+
+  const tableData = data.students.map((s) => {
+    const onTime =
+      s.attended > 0 ? Math.round((s.present / s.attended) * 100) : 0;
+    const dates = s.dates.map((d) => formatDate(d, "short")).join(", ");
+    return [s.name, s.number || "-", s.late, `${onTime}%`, dates];
+  });
+
+  autoTable(doc, {
+    startY: yPos,
+    margin: { left: 16, right: 12 },
+    head: [["Student", "Student #", "Times late", "On time", "Dates late"]],
     body: tableData,
     theme: "striped",
     headStyles: {
@@ -359,39 +541,25 @@ export function exportAttendanceSummaryToPDF(data: {
       valign: "middle",
     },
     styles: {
-      fontSize: 9,
+      fontSize: 8.5,
       cellPadding: 2.5,
       textColor: COLORS.ink,
       overflow: "linebreak",
     },
     columnStyles: {
-      0: { cellWidth: 48, halign: "left" },
-      1: { cellWidth: 21, halign: "left" },
-      2: { cellWidth: 16, halign: "center" },
+      0: { cellWidth: 40, halign: "left" },
+      1: { cellWidth: 20, halign: "left" },
+      2: { cellWidth: 18, halign: "center", fontStyle: "bold" },
       3: { cellWidth: 16, halign: "center" },
-      4: { cellWidth: 13, halign: "center" },
-      5: { cellWidth: 18, halign: "center" },
-      6: { cellWidth: 13, halign: "center" },
-      7: { cellWidth: 14, halign: "center", fontStyle: "bold" },
-      8: { cellWidth: 16, halign: "center", fontStyle: "bold" },
+      4: { cellWidth: 88, halign: "left" },
     },
-    // Quieten the zero-noise (absence columns) and colour-code the rate so the
-    // low attenders are instantly visible on a printed sheet.
     didParseCell: (d) => {
       if (d.section !== "body") return;
-      const col = d.column.index;
-      // Absent / Late / Excused / Sick: show a muted dash instead of "0"
-      if ((col === 3 || col === 4 || col === 5 || col === 6) && d.cell.raw === 0) {
-        d.cell.text = ["–"];
-        d.cell.styles.textColor = COLORS.muted;
-      }
-      // Rate column: green ≥90, amber 75–89, red < 75
-      if (col === 8) {
-        const pct = parseInt(String(d.cell.raw).replace("%", ""), 10);
-        if (!Number.isNaN(pct)) {
-          d.cell.styles.textColor =
-            pct >= 90 ? COLORS.brand : pct >= 75 ? COLORS.warning : COLORS.danger;
-        }
+      // Times late: amber 2, red ≥3 — flag the habitual latecomers
+      if (d.column.index === 2) {
+        const n = Number(d.cell.raw) || 0;
+        if (n >= 3) d.cell.styles.textColor = COLORS.danger;
+        else if (n === 2) d.cell.styles.textColor = COLORS.warning;
       }
     },
     didDrawPage: (d) => {
@@ -400,9 +568,7 @@ export function exportAttendanceSummaryToPDF(data: {
     },
   });
 
-  doc.save(
-    `attendance-summary-${new Date().toISOString().split("T")[0]}.pdf`
-  );
+  doc.save(`lateness-report-${new Date().toISOString().split("T")[0]}.pdf`);
 }
 
 /**

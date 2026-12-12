@@ -88,7 +88,9 @@ export default function LowAttendanceReportGenerator({
       // Filter students below threshold
       const lowAttendanceStudents = Object.entries(studentStats)
         .map(([studentId, stats]: [string, any]) => {
-          const percentage = (stats.present / stats.total) * 100;
+          // A late pupil still attended → Present + Late count as attended.
+          const percentage =
+            ((stats.present + stats.late) / stats.total) * 100;
           return {
             studentId,
             ...stats,

@@ -201,10 +201,11 @@ export default function MyChildrenPage() {
         .select("status")
         .eq("student_id", studentId);
       if (data && data.length > 0) {
-        result.attendanceRate = Math.round(
-          (data.filter((a) => a.status === "present").length / data.length) *
-            100,
-        );
+        // A late pupil still attended → Present + Late count as attended.
+        const attended = data.filter(
+          (a) => a.status === "present" || a.status === "late",
+        ).length;
+        result.attendanceRate = Math.round((attended / data.length) * 100);
       }
     }
     if (grades) {

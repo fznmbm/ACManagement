@@ -83,9 +83,14 @@ export default function StudentReportGenerator({
         sick: attendance?.filter((a) => a.status === "sick").length || 0,
         percentage: "0",
       };
+      // A late pupil still attended → Present + Late count as attended.
       attendanceStats.percentage =
         attendanceStats.total > 0
-          ? ((attendanceStats.present / attendanceStats.total) * 100).toFixed(1)
+          ? (
+              ((attendanceStats.present + attendanceStats.late) /
+                attendanceStats.total) *
+              100
+            ).toFixed(1)
           : "0";
 
       // 3. Academic progress

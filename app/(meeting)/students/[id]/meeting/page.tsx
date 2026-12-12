@@ -216,7 +216,9 @@ export default function ParentMeetingPage() {
           if (!m) return;
           if (!buckets[m]) buckets[m] = { present: 0, total: 0 };
           buckets[m].total++;
-          if (a.status === "present") buckets[m].present++;
+          // Late pupils attended, so they count toward the attendance trend.
+          if (a.status === "present" || a.status === "late")
+            buckets[m].present++;
         });
         const trend = Object.entries(buckets)
           .sort(([x], [y]) => x.localeCompare(y))
@@ -508,9 +510,12 @@ export default function ParentMeetingPage() {
       )
     : 0;
 
+  // A late pupil still attended → Present + Late count as attended.
   const attendanceRate =
     attendance && attendance.total > 0
-      ? Math.round((attendance.present / attendance.total) * 100)
+      ? Math.round(
+          ((attendance.present + attendance.late) / attendance.total) * 100,
+        )
       : 0;
 
   const pendingFines = fines.filter((f) => f.status === "pending");
@@ -640,7 +645,8 @@ export default function ParentMeetingPage() {
               Attendance Rate
             </p>
             <p className="text-xs text-muted-foreground">
-              {attendance?.present}/{attendance?.total} sessions
+              {attendance ? attendance.present + attendance.late : 0}/
+              {attendance?.total} sessions attended
             </p>
           </div>
 

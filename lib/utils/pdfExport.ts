@@ -29,6 +29,12 @@ export async function exportAttendanceSummaryToPDF(
   return (await loadImpl()).exportAttendanceSummaryToPDF(...args);
 }
 
+export async function exportLatenessToPDF(
+  ...args: Parameters<Impl["exportLatenessToPDF"]>
+) {
+  return (await loadImpl()).exportLatenessToPDF(...args);
+}
+
 export async function exportTablePDF(
   ...args: Parameters<Impl["exportTablePDF"]>
 ) {

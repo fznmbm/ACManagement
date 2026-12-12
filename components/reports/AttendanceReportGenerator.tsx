@@ -3,11 +3,16 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Download, FileText, Table } from "lucide-react";
-import { formatDate } from "@/lib/utils/helpers";
+import { Download, FileText, Table, Clock } from "lucide-react";
+import {
+  formatDate,
+  attendanceRate,
+  punctualityRate,
+} from "@/lib/utils/helpers";
 import {
   exportAttendanceToPDF,
   exportAttendanceSummaryToPDF,
+  exportLatenessToPDF,
 } from "@/lib/utils/pdfExport";
 
 interface StudentSummaryRow {
@@ -19,6 +24,47 @@ interface StudentSummaryRow {
   excused: number;
   sick: number;
   total: number;
+}
+
+interface LatenessRow {
+  name: string;
+  number: string;
+  late: number;
+  present: number;
+  attended: number;
+  dates: string[];
+}
+
+// Pupils who were late at least once, most-late first — the lateness report.
+function buildLateness(records: any[]): LatenessRow[] {
+  const map: Record<string, LatenessRow> = {};
+  records.forEach((r) => {
+    const id = r.student_id;
+    if (!map[id]) {
+      map[id] = {
+        name: `${r.students?.first_name ?? ""} ${
+          r.students?.last_name ?? ""
+        }`.trim(),
+        number: r.students?.student_number || "",
+        late: 0,
+        present: 0,
+        attended: 0,
+        dates: [],
+      };
+    }
+    if (r.status === "late") {
+      map[id].late++;
+      map[id].attended++;
+      if (r.date) map[id].dates.push(r.date);
+    } else if (r.status === "present") {
+      map[id].present++;
+      map[id].attended++;
+    }
+  });
+  return Object.values(map)
+    .filter((r) => r.late > 0)
+    .map((r) => ({ ...r, dates: r.dates.sort() }))
+    .sort((a, b) => b.late - a.late || a.name.localeCompare(b.name));
 }
 
 // Roll the raw attendance records up into one row per student. Shared by the
@@ -165,7 +211,11 @@ export default function AttendanceReportGenerator({
           late,
           excused,
           sick,
-          presentRate: total > 0 ? Math.round((present / total) * 100) : 0,
+          attended: present + late,
+          // Late pupils attended, so the rate counts Present + Late ÷ Total.
+          rate: attendanceRate(present, late, total),
+          // Of the days attended, the share arrived on time.
+          punctuality: punctualityRate(present, late),
         },
       });
     } catch (error) {
@@ -251,6 +301,26 @@ export default function AttendanceReportGenerator({
     exportAttendanceSummaryToPDF({
       statistics: reportData.statistics,
       students: buildStudentSummary(reportData.records),
+      filters: appliedFilters,
+    });
+  };
+
+  const latenessRows = reportData ? buildLateness(reportData.records) : [];
+
+  const exportLateness = () => {
+    if (!reportData) return;
+
+    const appliedFilters = {
+      class_name: filters.class_id
+        ? classes.find((c) => c.id === filters.class_id)?.name || null
+        : null,
+      from_date: filters.from_date || null,
+      to_date: filters.to_date || null,
+    };
+
+    exportLatenessToPDF({
+      students: latenessRows,
+      totalLate: reportData.statistics.late,
       filters: appliedFilters,
     });
   };
@@ -347,7 +417,7 @@ export default function AttendanceReportGenerator({
       {reportData && (
         <div className="space-y-6">
           {/* Statistics */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
             <div className="bg-card border border-border rounded-lg p-4 text-center">
               <p className="text-2xl font-bold">
                 {reportData.statistics.total}
@@ -372,13 +442,24 @@ export default function AttendanceReportGenerator({
               </p>
               <p className="text-sm text-orange-600">Late</p>
             </div>
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-center">
-              <p className="text-2xl font-bold text-blue-700">
-                {reportData.statistics.presentRate}%
+            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 text-center">
+              <p className="text-2xl font-bold text-emerald-700">
+                {reportData.statistics.rate}%
               </p>
-              <p className="text-sm text-blue-600">Attendance Rate</p>
+              <p className="text-sm text-emerald-600">Attendance Rate</p>
+            </div>
+            <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-4 text-center">
+              <p className="text-2xl font-bold text-indigo-700">
+                {reportData.statistics.punctuality}%
+              </p>
+              <p className="text-sm text-indigo-600">On time</p>
             </div>
           </div>
+          <p className="text-xs text-muted-foreground -mt-3">
+            <strong>Attendance Rate</strong> = (Present + Late) ÷ Total — a late
+            pupil still attended. <strong>On time</strong> = Present ÷ attended
+            (how punctual, separate from attendance).
+          </p>
 
           {/* Export Buttons */}
           <div className="flex flex-wrap items-center gap-3">
@@ -389,6 +470,19 @@ export default function AttendanceReportGenerator({
             >
               <FileText className="h-4 w-4" />
               <span>Summary PDF</span>
+            </button>
+            <button
+              onClick={exportLateness}
+              disabled={latenessRows.length === 0}
+              className="btn-outline flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              title={
+                latenessRows.length
+                  ? "Pupils who were late, ranked, with the dates"
+                  : "No late marks in this range"
+              }
+            >
+              <Clock className="h-4 w-4" />
+              <span>Lateness PDF</span>
             </button>
             <button
               onClick={exportToPDF}
@@ -407,9 +501,10 @@ export default function AttendanceReportGenerator({
             </button>
           </div>
           <p className="text-xs text-muted-foreground -mt-3">
-            <strong>Summary PDF</strong> — one row per student with attendance
-            rate (meeting-friendly). <strong>Detailed PDF</strong> — every
-            individual record.
+            <strong>Summary PDF</strong> — one row per pupil with attendance +
+            on-time rates (meeting-friendly). <strong>Lateness PDF</strong> —
+            late pupils ranked, with dates. <strong>Detailed PDF</strong> —
+            every individual record.
           </p>
 
           {/* Per-student summary — shown when no specific student selected */}
@@ -448,14 +543,19 @@ export default function AttendanceReportGenerator({
                           <th className="px-4 py-2 text-center font-medium">
                             Rate
                           </th>
+                          <th className="px-4 py-2 text-center font-medium text-indigo-600">
+                            On time
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
                         {rows.map((row, i) => {
-                          const rate =
-                            row.total > 0
-                              ? Math.round((row.present / row.total) * 100)
-                              : 0;
+                          const rate = attendanceRate(
+                            row.present,
+                            row.late,
+                            row.total,
+                          );
+                          const onTime = punctualityRate(row.present, row.late);
                           return (
                             <tr key={i} className="hover:bg-muted/30">
                               <td className="px-4 py-2">
@@ -491,6 +591,17 @@ export default function AttendanceReportGenerator({
                                 >
                                   {rate}%
                                 </span>
+                              </td>
+                              <td className="px-4 py-2 text-center">
+                                {row.late > 0 ? (
+                                  <span className="text-indigo-700 dark:text-indigo-400 font-medium">
+                                    {onTime}%
+                                  </span>
+                                ) : (
+                                  <span className="text-muted-foreground">
+                                    100%
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           );

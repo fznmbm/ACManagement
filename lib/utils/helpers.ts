@@ -123,6 +123,32 @@ export function calculateAttendancePercentage(
 }
 
 /**
+ * Attendance rate. A pupil marked LATE still attended, so Present + Late both
+ * count as attended. Authorised absence (excused/sick) and unauthorised absence
+ * stay in the denominator — matching standard school "overall attendance".
+ * Use this everywhere instead of present ÷ total.
+ */
+export function attendanceRate(
+  present: number,
+  late: number,
+  total: number
+): number {
+  if (!total) return 0;
+  return Math.round(((present + late) / total) * 100);
+}
+
+/**
+ * Punctuality — of the sessions a pupil actually attended (present + late),
+ * the share they arrived on time. Lateness lives here, not in the headline
+ * attendance rate.
+ */
+export function punctualityRate(present: number, late: number): number {
+  const attended = present + late;
+  if (!attended) return 0;
+  return Math.round((present / attended) * 100);
+}
+
+/**
  * Get initials from name
  */
 export function getInitials(name: string): string {

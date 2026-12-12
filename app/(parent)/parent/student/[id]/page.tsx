@@ -169,10 +169,11 @@ export default function StudentDetailPage() {
             .select("status")
             .eq("student_id", studentId);
           if (att && att.length > 0) {
-            snap.attendance = Math.round(
-              (att.filter((a) => a.status === "present").length / att.length) *
-                100,
-            );
+            // A late pupil still attended → Present + Late count as attended.
+            const attended = att.filter(
+              (a) => a.status === "present" || a.status === "late",
+            ).length;
+            snap.attendance = Math.round((attended / att.length) * 100);
           }
         }
         if (link.can_view_grades) {
