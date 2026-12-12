@@ -124,8 +124,11 @@ export function exportAttendanceToPDF(data: {
       color: COLORS.secondary,
     },
     {
+      // Present = attended (a late pupil still turned up): present + late.
       label: "Present",
-      value: data.statistics.present,
+      value:
+        data.statistics.attended ??
+        data.statistics.present + (data.statistics.late || 0),
       color: COLORS.success,
     },
     { label: "Absent", value: data.statistics.absent, color: COLORS.danger },
@@ -154,7 +157,7 @@ export function exportAttendanceToPDF(data: {
     doc.setTextColor(...COLORS.ink);
     doc.setFontSize(9);
     doc.setFont("helvetica", "normal");
-    let caption = `Attendance rate: ${data.statistics.rate}%  (Present + Late ÷ Total)`;
+    let caption = `Attendance rate: ${data.statistics.rate}%  (Present incl. late ÷ Total)`;
     if (data.statistics.punctuality != null) {
       caption += `      On time: ${data.statistics.punctuality}%`;
     }
@@ -286,8 +289,11 @@ export function exportAttendanceSummaryToPDF(data: {
       color: COLORS.brand,
     },
     {
+      // Present = attended (a late pupil still turned up): present + late.
       label: "Present",
-      value: data.statistics.present,
+      value:
+        data.statistics.attended ??
+        data.statistics.present + data.statistics.late,
       color: COLORS.success,
     },
     { label: "Late", value: data.statistics.late, color: COLORS.warning },
@@ -342,15 +348,15 @@ export function exportAttendanceSummaryToPDF(data: {
   yPos += 5;
 
   const tableData = data.students.map((s) => {
+    // Present = attended (a late pupil still turned up): present + late.
     const attended = s.present + s.late;
-    // Late pupils attended, so the rate is (Present + Late) ÷ Total.
     const rate = s.total > 0 ? Math.round((attended / s.total) * 100) : 0;
     // Of the days attended, the share on time.
     const onTime = attended > 0 ? Math.round((s.present / attended) * 100) : 0;
     return [
       s.name,
       s.number || "-",
-      s.present,
+      attended,
       s.absent,
       s.late,
       s.excused,
@@ -442,7 +448,7 @@ export function exportAttendanceSummaryToPDF(data: {
   doc.setFontSize(7.5);
   doc.setFont("helvetica", "italic");
   doc.text(
-    "Rate = Attendance (Present + Late ÷ Total) — a late pupil still attended.  On time = Present ÷ attended.",
+    "Present counts every day attended, including late (Late = how many were late).  Rate = Present ÷ Total.  On time = on-time days ÷ Present.",
     16,
     afterY + 6
   );

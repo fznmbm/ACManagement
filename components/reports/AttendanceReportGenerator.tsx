@@ -426,7 +426,7 @@ export default function AttendanceReportGenerator({
             </div>
             <div className="bg-green-50 border border-green-200 rounded-lg p-4 text-center">
               <p className="text-2xl font-bold text-green-700">
-                {reportData.statistics.present}
+                {reportData.statistics.attended}
               </p>
               <p className="text-sm text-green-600">Present</p>
             </div>
@@ -456,9 +456,10 @@ export default function AttendanceReportGenerator({
             </div>
           </div>
           <p className="text-xs text-muted-foreground -mt-3">
-            <strong>Attendance Rate</strong> = (Present + Late) ÷ Total — a late
-            pupil still attended. <strong>On time</strong> = Present ÷ attended
-            (how punctual, separate from attendance).
+            <strong>Present</strong> counts every day the pupil turned up,
+            including late — <strong>Late</strong> shows how many of those were
+            late. <strong>Attendance Rate</strong> = Present ÷ Total.{" "}
+            <strong>On time</strong> = on-time days ÷ Present.
           </p>
 
           {/* Export Buttons */}
@@ -565,7 +566,7 @@ export default function AttendanceReportGenerator({
                                 </p>
                               </td>
                               <td className="px-4 py-2 text-center">
-                                {row.present}
+                                {row.present + row.late}
                               </td>
                               <td className="px-4 py-2 text-center">
                                 {row.absent}
